@@ -19,6 +19,8 @@ import { AppointmentSettingService } from '../appointment-setting/appointment-se
 import { NotificationGateway } from '../notification/notification.gateway.js';
 import { InvoiceSettingService } from '../invoice-setting/invoice-setting.service.js';
 import { getBusinessMonthYear } from '../common/business-date.util.js';
+import { APPOINTMENT_MACHINE } from '../common/state-machine/machines.js';
+import { assertNestStateTransition } from '../common/state-machine/nestjs-transition.js';
 
 const BOOKING_COUNTED_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.CONFIRMED,
@@ -488,6 +490,34 @@ export class AppointmentsService {
       await this.employeeService.validateAssistantByName(updateAppointmentDto.assistant);
     }
 
+    if (updateAppointmentDto.status !== undefined) {
+      assertNestStateTransition(
+        APPOINTMENT_MACHINE,
+        appointment.status,
+        updateAppointmentDto.status as any,
+      );
+    }
+    if (
+      APPOINTMENT_MACHINE.isTerminal(appointment.status) &&
+      (updateAppointmentDto.services !== undefined ||
+        updateAppointmentDto.discount !== undefined ||
+        updateAppointmentDto.advance !== undefined ||
+        (updateAppointmentDto as any).confirmedTotal !== undefined ||
+        updateAppointmentDto.isPackage !== undefined ||
+        updateAppointmentDto.packageName !== undefined ||
+        updateAppointmentDto.appointmentDate !== undefined ||
+        updateAppointmentDto.appointmentTime !== undefined)
+    ) {
+      throw new BadRequestException({
+        code: 'TERMINAL_STATE_IMMUTABLE',
+        machine: APPOINTMENT_MACHINE.spec.name,
+        currentState: appointment.status,
+        allowedTransitions: [],
+        terminal: true,
+        message: `Appointment is "${appointment.status}" and its booking details cannot be modified.`,
+      });
+    }
+
     const newlyConfirmed =
       updateAppointmentDto.status === AppointmentStatus.CONFIRMED && appointment.status !== AppointmentStatus.CONFIRMED;
     const newlyCancelled =
@@ -713,6 +743,16 @@ export class AppointmentsService {
     // Validate assistant name (must be an active Assistant)
     if (updateAppointmentDto.assistant) {
       await this.employeeService.validateAssistantByName(updateAppointmentDto.assistant);
+    }
+
+    if (updateAppointmentDto.status !== undefined) {
+      for (const appointment of appointments) {
+        assertNestStateTransition(
+          APPOINTMENT_MACHINE,
+          appointment.status,
+          updateAppointmentDto.status as any,
+        );
+      }
     }
 
     const newlyConfirmed =
