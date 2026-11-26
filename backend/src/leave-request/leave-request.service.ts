@@ -1,5 +1,12 @@
 import { cursorRequest } from '../common/pagination/cursor.js';
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
+import { LEAVE_REQUEST_MACHINE } from '../common/state-machine/machines.js';
+import { assertNestStateTransition } from '../common/state-machine/nestjs-transition.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto';
@@ -92,6 +99,29 @@ export class LeaveRequestService {
 
   async update(id: string, dto: UpdateLeaveRequestDto): Promise<LeaveRequest> {
     const record = await this.findOne(id);
+    if (dto.status !== undefined) {
+      assertNestStateTransition(
+        LEAVE_REQUEST_MACHINE,
+        record.status,
+        dto.status as any,
+      );
+    }
+    if (
+      LEAVE_REQUEST_MACHINE.isTerminal(record.status) &&
+      (dto.leaveType !== undefined ||
+        dto.startDate !== undefined ||
+        dto.endDate !== undefined ||
+        dto.reason !== undefined)
+    ) {
+      throw new BadRequestException({
+        code: 'TERMINAL_STATE_IMMUTABLE',
+        machine: LEAVE_REQUEST_MACHINE.spec.name,
+        currentState: record.status,
+        allowedTransitions: [],
+        terminal: true,
+        message: `Leave request is already "${record.status}" and its details cannot be modified.`,
+      });
+    }
     Object.assign(record, dto);
     return this.repo.save(record);
   }
