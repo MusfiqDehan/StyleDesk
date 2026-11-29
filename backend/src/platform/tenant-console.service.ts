@@ -13,6 +13,8 @@ import { hashToken } from './crypto.js';
 import { randomBytes } from 'node:crypto';
 import { domainToASCII } from 'node:url';
 import * as bcrypt from 'bcrypt';
+import { CUSTOM_DOMAIN_MACHINE } from '../common/state-machine/machines.js';
+import { assertNestStateTransition } from '../common/state-machine/nestjs-transition.js';
 @Injectable()
 export class TenantConsoleService {
   constructor(
@@ -316,6 +318,11 @@ export class TenantConsoleService {
         [uuid(id), tid],
       );
       if (!d) throw new NotFoundException();
+      if (b.retry && b.disabled) {
+        throw new BadRequestException(
+          'Cannot retry verification and disable a domain in the same request',
+        );
+      }
       if (b.is_primary === true) {
         if (d.status !== 'active')
           throw new BadRequestException('Domain must be active');
@@ -327,16 +334,20 @@ export class TenantConsoleService {
           id,
         ]);
       }
-      if (b.retry)
+      if (b.retry) {
+        assertNestStateTransition(CUSTOM_DOMAIN_MACHINE, d.status, 'pending');
         await m.query(
           "UPDATE tenant_domain SET status='pending',next_check=now(),last_error=NULL WHERE id=$1",
           [id],
         );
-      if (b.disabled)
+      }
+      if (b.disabled) {
+        assertNestStateTransition(CUSTOM_DOMAIN_MACHINE, d.status, 'disabled');
         await m.query(
           "UPDATE tenant_domain SET status='disabled',is_primary=false WHERE id=$1",
           [id],
         );
+      }
       return { message: 'Domain updated' };
     });
   }
