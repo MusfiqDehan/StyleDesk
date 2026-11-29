@@ -24,6 +24,7 @@ import {
 import { required, uuid } from './validation.js';
 import { requireScope, tenantStorage } from '../tenancy/tenant-context.js';
 import { InvoiceService } from '../invoice/invoice.service.js';
+import { PAYMENT_ATTEMPT_MACHINE } from '../common/state-machine/machines.js';
 @Injectable()
 export class PaymentsService {
   constructor(
@@ -394,7 +395,7 @@ export class PaymentsService {
       );
       if (!a || a.source !== (platform ? 'subscription' : 'invoice'))
         throw new NotFoundException();
-      if (['success', 'failed', 'cancelled'].includes(a.status))
+      if (PAYMENT_ATTEMPT_MACHINE.isTerminal(a.status))
         return { status: a.status };
       const id = valId || a.provider_id;
       if (!id) return { status: 'pending' };
