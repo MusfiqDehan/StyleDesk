@@ -989,7 +989,7 @@ export default function BillingPage() {
           {editInvoiceState && (
             <div className="space-y-4 mt-4 pb-2">
               <div>
-                <Label>Amount (?)</Label>
+                <Label>Amount (৳)</Label>
                 <Input placeholder="e.g. 1500" type="number" value={editInvoiceState.amount} onChange={(e) => setEditInvoiceState({ ...editInvoiceState, amount: parseFloat(e.target.value) || 0 })} />
               </div>
               <div>
@@ -1018,7 +1018,7 @@ export default function BillingPage() {
               </div>
               {editInvoiceState.status === "Partial" && (
                 <div>
-                  <Label>Amount Paid (?)</Label>
+                  <Label>Amount Paid (৳)</Label>
                   <Input
                     type="number"
                     value={editInvoiceState.paidAmount ?? ""}
