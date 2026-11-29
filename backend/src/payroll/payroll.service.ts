@@ -9,6 +9,8 @@ import type { FindOperator } from 'typeorm';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { Cron } from '@nestjs/schedule';
+import { PAYROLL_MACHINE } from '../common/state-machine/machines.js';
+import { assertNestStateTransition } from '../common/state-machine/nestjs-transition.js';
 import { Payroll, PayrollStatus } from './entities/payroll.entity.js';
 import { CreatePayrollDto } from './dto/create-payroll.dto.js';
 import { UpdatePayrollDto } from './dto/update-payroll.dto.js';
@@ -256,6 +258,13 @@ export class PayrollService implements OnModuleInit {
   async update(id: string, dto: UpdatePayrollDto) {
     const record = await this.findOne(id);
     const previousStatus = record.status;
+    if (dto.status !== undefined) {
+      assertNestStateTransition(
+        PAYROLL_MACHINE,
+        previousStatus,
+        dto.status as any,
+      );
+    }
     Object.assign(record, dto);
     if (dto.status === PayrollStatus.PENDING || dto.payDate === '') {
       record.payDate = null;
