@@ -1,6 +1,9 @@
 "use client"
 import { DASH_PAGE } from "@admin/components/dash/styles"
 import { useRemoteCursor } from "@/lib/pagination/use-cursor"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { StatusBadge } from "@/components/ui/status-badge"
+import { PAYROLL_MACHINE } from "@/lib/state-machines"
 
 import { useState, useEffect, useCallback, useMemo } from "react"
 import { format } from "date-fns"
@@ -143,6 +146,7 @@ export default function HRPayrollPage() {
   const [editForm, setEditForm] = useState<CreatePayrollDto>(EMPTY_FORM)
   const [editSaving, setEditSaving] = useState(false)
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null)
+  const [bulkConfirmStatus, setBulkConfirmStatus] = useState<PayrollStatus | null>(null)
   const [bulkUpdating, setBulkUpdating] = useState(false)
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -553,17 +557,12 @@ export default function HRPayrollPage() {
     }
   }
 
-  const handleBulkStatus = async (status: PayrollStatus) => {
-    const nextStatus = normalizeStatus(status)
-    const monthLabel = MONTHS.find((m) => m.value === selectedMonth)?.label ?? selectedMonth
-    if (
-      !window.confirm(
-        `Mark all payroll records for ${monthLabel} ${selectedYear} as ${nextStatus}?`,
-      )
-    ) {
-      return
-    }
+  const handleBulkStatus = (status: PayrollStatus) => {
+    setBulkConfirmStatus(normalizeStatus(status))
+  }
 
+  const executeBulkStatus = async (nextStatus: PayrollStatus) => {
+    setBulkConfirmStatus(null)
     setBulkUpdating(true)
     try {
       const res = await getPayrollRecords(
@@ -964,9 +963,11 @@ export default function HRPayrollPage() {
                         }
                       >
                         <SelectTrigger
+                          data-machine="payroll"
+                          data-state={record.status}
                           className={cn(
                             "h-7 w-[124px] rounded-full border px-2.5 text-[11px] font-semibold shadow-none focus:ring-0 focus:ring-offset-0",
-                            getStatusColor(record.status),
+                            PAYROLL_MACHINE.getMetadata(record.status).style.badgeClass,
                           )}
                         >
                           {statusUpdatingId === record.id ? (
@@ -1246,9 +1247,7 @@ export default function HRPayrollPage() {
                 </div>
                 <div>
                   <p className="text-muted-foreground text-xs mb-0.5">Status</p>
-                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(viewRecord.status)}`}>
-                    {viewRecord.status}
-                  </span>
+                  <StatusBadge domain="payroll" value={viewRecord.status} />
                 </div>
                 <div>
                   <p className="text-muted-foreground text-xs mb-0.5">Pay Date</p>
@@ -1395,6 +1394,27 @@ export default function HRPayrollPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={Boolean(bulkConfirmStatus)}
+        onOpenChange={(open) => {
+          if (!open && !bulkUpdating) setBulkConfirmStatus(null)
+        }}
+        title="Confirm Bulk Payroll Update"
+        description={
+          bulkConfirmStatus
+            ? `Mark all payroll records for ${
+                MONTHS.find((m) => m.value === selectedMonth)?.label ?? selectedMonth
+              } ${selectedYear} as ${bulkConfirmStatus}?`
+            : ""
+        }
+        confirmLabel={bulkConfirmStatus ? `Mark ${bulkConfirmStatus}` : "Confirm"}
+        loading={bulkUpdating}
+        onConfirm={() => {
+          if (bulkConfirmStatus) {
+            return executeBulkStatus(bulkConfirmStatus)
+          }
+        }}
+      />
     </div>
   )
 }
