@@ -7,6 +7,7 @@ import { useRemoteCursor } from "@/lib/pagination/use-cursor"
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import { Pencil, Plus, Search, Trash2 } from "lucide-react"
 import { toast } from "@/lib/toast"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useDebounce } from "@/hooks/use-debounce"
 import { cn } from "@/lib/utils"
 import {
@@ -70,6 +71,8 @@ export default function FinanceCategoriesPage() {
   const [editing, setEditing] = useState<FinanceCategory | null>(null)
   const [draft, setDraft] = useState<Draft>(emptyDraft)
   const [saving, setSaving] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<FinanceCategory | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const cursorTable = useRemoteCursor<FinanceCategory>('/finance/categories', {
     search: debouncedSearch, type: typeFilter, status: statusFilter,
@@ -135,15 +138,23 @@ export default function FinanceCategoriesPage() {
     }
   }
 
-  const handleDelete = async (row: FinanceCategory) => {
-    if (!window.confirm(`Delete category "${row.name}"? This cannot be undone.`)) return
+  const handleDelete = (row: FinanceCategory) => {
+    setDeleteTarget(row)
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
     try {
-      await deleteFinanceCategory(row.id)
+      await deleteFinanceCategory(deleteTarget.id)
       toast.success("Category deleted")
+      setDeleteTarget(null)
       await load()
     } catch (err) {
       console.error(err)
       toast.error("Failed to delete category")
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -432,6 +443,22 @@ export default function FinanceCategoriesPage() {
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null)
+        }}
+        title="Delete Category"
+        description={
+          deleteTarget
+            ? `Delete category "${deleteTarget.name}"? This cannot be undone.`
+            : ""
+        }
+        confirmLabel="Delete"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={confirmDelete}
+      />
     </div>
   )
 }
