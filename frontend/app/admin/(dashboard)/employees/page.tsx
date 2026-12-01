@@ -10,6 +10,7 @@ import { useDebounce } from "@/hooks/use-debounce"
 import { useBiometricSocket } from "@/hooks/use-biometric-socket"
 import { AdminPageHeader, AdminHeaderPrimaryButton } from "@admin/components/admin-page-header"
 import { DashKpiCard, DashKpiGrid } from "@admin/components/dash/kpi-card"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -837,14 +838,11 @@ export default function EmployeesPage() {
                         </div>
                       </TableCell>
                       <TableCell className={CELL_CLASS}>
-                        <span
-                          className={cn(
-                            "inline-flex px-2 py-0.5 text-[11px] font-semibold",
-                            getStatusColor(employee.status)
-                          )}
-                        >
-                          {employee.status}
-                        </span>
+                        <StatusBadge
+                          domain="employeeStatus"
+                          value={employee.status}
+                          className="text-[11px] font-semibold"
+                        />
                       </TableCell>
                       <TableCell className={cn(CELL_CLASS, "font-mono tabular-nums")}>
                         {employee.fingerprintCode?.trim() ? (
@@ -1295,9 +1293,11 @@ export default function EmployeesPage() {
                         {" · "}
                         {selectedEmployee.employmentType?.replace(/_/g, " ")}
                       </p>
-                      <span className={cn("mt-2 inline-block px-2 py-0.5 text-xs font-semibold", getStatusColor(selectedEmployee.status))}>
-                        {selectedEmployee.status?.replace(/_/g, " ")}
-                      </span>
+                      <StatusBadge
+                        domain="employeeStatus"
+                        value={selectedEmployee.status}
+                        className="mt-2 font-semibold"
+                      />
                     </div>
                   </div>
 
