@@ -11,6 +11,7 @@ import { format } from "date-fns"
 import { useAuth } from "@admin/hooks/use-auth"
 import { hasPermission } from "@admin/lib/auth-utils"
 import { formatCurrency, formatMoney, cn } from "@/lib/utils"
+import { APPOINTMENT_MACHINE, type AppointmentState } from "@/lib/state-machines"
 import { AdminPageHeader, AdminHeaderPrimaryButton, AdminHeaderSecondaryButton, AdminHeaderDangerButton } from "@admin/components/admin-page-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -106,7 +107,7 @@ interface ClientOption {
   phone: string
 }
 
-type AppointmentStatus = "Pending" | "Confirmed" | "Completed" | "Cancelled"
+type AppointmentStatus = AppointmentState
 type AppointmentSource = "Online" | "Walk In" | "Call"
 
 interface Appointment {
@@ -135,7 +136,7 @@ interface Appointment {
   createdAt: string
 }
 
-const statusOptions: AppointmentStatus[] = ["Pending", "Confirmed", "Cancelled"]
+const statusOptions: readonly AppointmentStatus[] = APPOINTMENT_MACHINE.allStates
 
 /** CSS zoom on <html> breaks Radix floating UI — correct fixed coords by app scale. */
 function getAppZoom() {
@@ -170,6 +171,11 @@ function BookingStatusDropdown({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ top: 0, left: 0 })
+  const isTerminal = APPOINTMENT_MACHINE.isTerminal(status)
+  const availableOptions: readonly AppointmentStatus[] = useMemo(() => {
+    const allowed = APPOINTMENT_MACHINE.getAllowedTargets(status)
+    return allowed.includes(status) ? allowed : [status, ...allowed]
+  }, [status])
 
   const updatePos = useCallback(() => {
     const el = triggerRef.current
@@ -206,24 +212,32 @@ function BookingStatusDropdown({
       <button
         ref={triggerRef}
         type="button"
-        disabled={disabled}
+        disabled={disabled || isTerminal}
+        data-machine="appointment"
+        data-state={status}
+        data-terminal={isTerminal ? "true" : "false"}
+        title={
+          isTerminal
+            ? `${status} appointments are final and cannot transition further.`
+            : undefined
+        }
         aria-haspopup="listbox"
         aria-expanded={open}
         className={cn(
           "inline-flex h-8 w-[108px] items-center justify-between gap-1 overflow-hidden rounded-full border px-2 text-[11px] font-semibold outline-none",
-          "focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50",
+          "focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-60",
           buttonClassName(status),
         )}
         onClick={(e) => {
           e.stopPropagation()
-          setOpen((v) => !v)
+          if (!isTerminal) setOpen((v) => !v)
         }}
       >
         <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
           <span className={cn("size-1.5 shrink-0 rounded-full", dotClassName(status))} />
           <span className="min-w-0 truncate">{status}</span>
         </span>
-        <ChevronDown className="size-3 shrink-0 opacity-70" />
+        {!isTerminal && <ChevronDown className="size-3 shrink-0 opacity-70" />}
       </button>
       {open &&
         typeof document !== "undefined" &&
@@ -234,7 +248,7 @@ function BookingStatusDropdown({
             style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 200 }}
             className="min-w-[160px] rounded-xl border border-[#e7e7e7] bg-white p-1 shadow-lg"
           >
-            {statusOptions.map((option) => {
+            {availableOptions.map((option) => {
               return (
                 <button
                   key={option}
@@ -1670,50 +1684,17 @@ function AppointmentsContent() {
 
 
 
-  const getStatusButtonStyle = (status: AppointmentStatus | string) => {
-    switch (status) {
-      case "Completed":
-        return "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 data-[state=open]:bg-emerald-100"
-      case "Confirmed":
-        return "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 data-[state=open]:bg-sky-100"
-      case "Pending":
-        return "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 data-[state=open]:bg-amber-100"
-      case "Cancelled":
-        return "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 data-[state=open]:bg-rose-100"
-      default:
-        return "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-    }
-  }
+  const getStatusButtonStyle = (status: AppointmentStatus | string) =>
+    cn(
+      APPOINTMENT_MACHINE.getMetadata(status).style.badgeClass,
+      "hover:opacity-90",
+    )
 
-  const getStatusDotClass = (status: AppointmentStatus | string) => {
-    switch (status) {
-      case "Completed":
-        return "bg-emerald-500"
-      case "Confirmed":
-        return "bg-sky-500"
-      case "Pending":
-        return "bg-amber-500"
-      case "Cancelled":
-        return "bg-rose-500"
-      default:
-        return "bg-slate-400"
-    }
-  }
+  const getStatusDotClass = (status: AppointmentStatus | string) =>
+    APPOINTMENT_MACHINE.getMetadata(status).style.dotClass
 
-  const getStatusItemClass = (status: AppointmentStatus | string) => {
-    switch (status) {
-      case "Completed":
-        return "text-emerald-700 focus:bg-emerald-50 focus:text-emerald-800"
-      case "Confirmed":
-        return "text-sky-700 focus:bg-sky-50 focus:text-sky-800"
-      case "Pending":
-        return "text-amber-700 focus:bg-amber-50 focus:text-amber-800"
-      case "Cancelled":
-        return "text-rose-700 focus:bg-rose-50 focus:text-rose-800"
-      default:
-        return "text-slate-700 focus:bg-slate-50"
-    }
-  }
+  const getStatusItemClass = (status: AppointmentStatus | string) =>
+    APPOINTMENT_MACHINE.getMetadata(status).style.textClass
 
   if (authLoading || (!hasPermission(user, 'appointments') && !authLoading)) {
     return (
@@ -2567,14 +2548,9 @@ function AppointmentsContent() {
               ...breakdown.services.map((item) => ({ ...item, key: `view-svc-${item.name}` })),
             ]
 
-            const statusTone =
-              selectedAppointment.status === "Confirmed"
-                ? "bg-emerald-50 text-emerald-700"
-                : selectedAppointment.status === "Pending"
-                  ? "bg-amber-50 text-amber-700"
-                  : selectedAppointment.status === "Completed"
-                    ? "bg-sky-50 text-sky-700"
-                    : "bg-rose-50 text-rose-700"
+            const statusTone = APPOINTMENT_MACHINE.getMetadata(
+              selectedAppointment.status,
+            ).style.badgeClass
 
             return (
               <div className="bg-white">
@@ -3043,27 +3019,53 @@ function AppointmentsContent() {
                 </div>
                 <div className="space-y-2">
                   <Label className="text-[13px] font-semibold tracking-wide">Status</Label>
-                  <Select
-                    value={selectedAppointment.status}
-                    onValueChange={(value: AppointmentStatus) =>
-                      setSelectedAppointment({ ...selectedAppointment, status: value })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(statusOptions.includes(selectedAppointment.status)
-                        ? statusOptions
-                        : [selectedAppointment.status, ...statusOptions]
-                      ).map((status) => (
-                        <SelectItem key={status} value={status}>{status}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  {(() => {
+                    const persistedStatus =
+                      appointments.find((a) => a.id === selectedAppointment.id)
+                        ?.status ?? selectedAppointment.status
+                    const editChoices = [
+                      persistedStatus,
+                      ...APPOINTMENT_MACHINE.getAllowedTargets(persistedStatus),
+                    ].filter((v, i, arr) => arr.indexOf(v) === i)
+                    const isTerminal = APPOINTMENT_MACHINE.isTerminal(persistedStatus)
+                    return (
+                      <>
+                        <Select
+                          value={selectedAppointment.status}
+                          disabled={isTerminal}
+                          onValueChange={(value: AppointmentStatus) =>
+                            setSelectedAppointment({
+                              ...selectedAppointment,
+                              status: value,
+                            })
+                          }
+                        >
+                          <SelectTrigger
+                            data-machine="appointment"
+                            data-state={selectedAppointment.status}
+                            data-terminal={isTerminal ? "true" : "false"}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {editChoices.map((status) => (
+                              <SelectItem key={status} value={status}>
+                                {status}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {isTerminal && (
+                          <p className="text-[11px] text-muted-foreground">
+                            {persistedStatus} bookings are final and cannot transition further.
+                          </p>
+                        )}
+                      </>
+                    )
+                  })()}
                 </div>
                 <Button onClick={handleEditAppointment} className="mt-1 h-10 w-full" disabled={isSubmitting} accessAction="edit">
-                  {isSubmitting ? "Save Changes...." : "Save Changes"}
+                  {isSubmitting ? "Saving Changes…" : "Save Changes"}
                 </Button>
               </div>
             </div>
